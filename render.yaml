@@ -12,6 +12,10 @@ services:
         value: "22"
       - key: MONGO_URI
         sync: false
+      - key: MONGO_USER
+        sync: false
+      - key: MONGO_PASSWORD
+        sync: false
       - key: SESSION_SECRET
         generateValue: true
       - key: JWT_SECRET
