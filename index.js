@@ -34,43 +34,73 @@ function signInAgain() {
 const MAX_VOICE_MS = 30_000;
 const MAX_VOICE_BYTES = 1_200_000;
 
-const $topic = () => document.getElementById('topic-input');
-const $subscribe = () => document.getElementById('subscribe-button');
-const $endBtn = () => document.getElementById('end-button');
-const $msgInput = () => document.getElementById('message-input');
-const $sendBtn = () => document.getElementById('send-button');
-const $voiceBtn = () => document.getElementById('voice-button');
-const $output = () => document.getElementById('output');
-const $peerList = () => document.getElementById('topic-peers');
-const $curTopic = () => document.getElementById('current-topic');
-const $peerId = () => document.getElementById('peer-id');
-const $charCount = () => document.getElementById('char-count');
+const $ = id => document.getElementById(id);
 
-function log(text, type = 'info') {
-  if (window.addLog) {
-    window.addLog(text, type);
-    return;
-  }
+const $topic = () => $('topic-input');
+const $msgInput = () => $('message-input');
+const $sendBtn = () => $('send-button');
+const $voiceBtn = () => $('voice-button');
+const $output = () => $('output');
 
-  const line = document.createElement('div');
-  line.className = `log-line log-${type}`;
-  line.textContent = `${new Date().toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit'
-  })} › ${text}`;
+let statusLabel = '';
+let memberCount = 0;
 
-  $output().appendChild(line);
-  $output().scrollTop = $output().scrollHeight;
+// True while the reader is at the newest message. Scrolling up turns it off.
+let pinned = true;
+
+function scrollToNewest() {
+  $('stream').scrollTop = $('stream').scrollHeight;
 }
 
-function setStatus(state, text) {
-  if (window.setStatus) {
-    window.setStatus(text, state);
-    return;
-  }
+$('stream').addEventListener('scroll', event => {
+  const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+  pinned = scrollHeight - scrollTop - clientHeight < 80;
+});
 
-  document.getElementById('status-dot').className = `s-dot dot-${state}`;
-  document.getElementById('status-text').textContent = text;
+// Keeps the newest message in view when a phone keyboard opens.
+new ResizeObserver(() => { if (pinned) scrollToNewest(); }).observe($('stream'));
+
+function append(element) {
+  if (element.classList.contains('mine')) pinned = true;
+  $output().appendChild(element);
+  if (pinned) scrollToNewest();
+}
+
+// A line about the chat itself. type: info, warn or error.
+function log(text, type = 'info') {
+  const line = document.createElement('p');
+  line.className = `note ${type}`;
+  line.textContent = text;
+  append(line);
+}
+
+function renderBubble(content, isMe, sentAt) {
+  const bubble = document.createElement('div');
+  bubble.className = isMe ? 'msg mine' : 'msg';
+
+  const date = new Date(sentAt || Date.now());
+  const time = document.createElement('time');
+  time.dateTime = date.toISOString();
+  time.textContent = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  bubble.append(content, time);
+  append(bubble);
+}
+
+function renderMessage(text, isMe, sentAt) {
+  renderBubble(document.createTextNode(text), isMe, sentAt);
+}
+
+function renderStatus() {
+  const people = memberCount === 1 ? 'Only you here' : `${memberCount} people here`;
+  $('status-text').textContent = statusLabel || people;
+}
+
+// Connected shows how many people are here, anything else shows the label.
+function setStatus(state, label = '') {
+  statusLabel = label;
+  $('status-dot').className = `dot ${state}`;
+  renderStatus();
 }
 
 function makeClientId() {
@@ -88,78 +118,28 @@ function makeMessageId() {
 function setInputEnabled(enabled) {
   $msgInput().disabled = !enabled;
   $sendBtn().disabled = !enabled;
+  $voiceBtn().disabled = !enabled;
 
-  if ($voiceBtn()) {
-    $voiceBtn().disabled = !enabled;
-  }
-
-  if (enabled) {
-    $msgInput().removeAttribute('disabled');
-    $sendBtn().removeAttribute('disabled');
-
-    if ($voiceBtn()) {
-      $voiceBtn().removeAttribute('disabled');
-    }
-
-    $msgInput().focus();
-  }
+  if (enabled) $msgInput().focus();
 }
 
-function getMemberCount(input) {
-  if (typeof input === 'number') return input;
-
-  if (Array.isArray(input)) {
-    return Math.max(input.length, 1);
-  }
-
-  return 1;
+function renderPeers(count = 1) {
+  memberCount = count;
+  renderStatus();
 }
 
-function renderPeers(input = []) {
-  const list = $peerList();
-  if (!list) return;
-
-  const count = getMemberCount(input);
-
-  list.innerHTML = `
-    <li class="member-count-card">
-      <span class="member-count">${count}</span>
-      <span class="member-copy">
-        <strong>${count === 1 ? 'active member' : 'active members'}</strong>
-        <small>IDs hidden</small>
-      </span>
-    </li>
-  `;
+function updateCharCount() {
+  $('char-count').textContent = `${$msgInput().value.length} / 500`;
 }
 
-function formatDuration(ms = 0) {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const minutes = Math.floor(total / 60);
-  const seconds = String(total % 60).padStart(2, '0');
-  return `${minutes}:${seconds}`;
-}
-
-function renderVoiceNote(base64, mimeType = 'audio/webm', isMe = false, durationMs = 0) {
-  const output = $output();
-  if (!output) return;
-
-  const line = document.createElement('div');
-  line.className = `log-line voice-note ${isMe ? 'log-sent' : 'log-received'}`;
-
-  const label = document.createElement('div');
-  label.className = 'voice-label';
-  label.textContent = `${isMe ? 'You' : 'Member'} sent a voice note${durationMs ? ` · ${formatDuration(durationMs)}` : ''}`;
-
+function renderVoiceNote(base64, mimeType = 'audio/webm', isMe = false, sentAt) {
   const audio = document.createElement('audio');
   audio.controls = true;
   audio.preload = 'metadata';
   audio.src = `data:${mimeType};base64,${base64}`;
+  audio.setAttribute('aria-label', isMe ? 'Your voice note' : 'Voice note');
 
-  line.appendChild(label);
-  line.appendChild(audio);
-
-  output.appendChild(line);
-  output.scrollTop = output.scrollHeight;
+  renderBubble(audio, isMe, sentAt);
 }
 
 async function loadHistory(topic) {
@@ -172,17 +152,17 @@ async function loadHistory(topic) {
     const history = await res.json();
     if (!Array.isArray(history) || history.length === 0) return;
 
-    log(`── ${history.length} previous message(s) ──`, 'info');
+    log('Messages from the last 24 hours');
 
     history.forEach(m => {
       const isMe = m.peerId === myClientId;
 
       if (m.type === 'voice') {
-        renderVoiceNote(m.audio, m.mimeType, isMe, m.durationMs);
+        renderVoiceNote(m.audio, m.mimeType, isMe, m.timestamp);
         return;
       }
 
-      log(`${isMe ? 'You' : 'Member'}: ${m.message}`, isMe ? 'sent' : 'received');
+      renderMessage(m.message, isMe, m.timestamp);
     });
   } catch {
     // Optional history.
@@ -252,9 +232,6 @@ function getSupportedAudioMimeType() {
 
 const myClientId = makeClientId();
 
-if (window.setPeerId) window.setPeerId('Hidden');
-else if ($peerId()) $peerId().textContent = 'Hidden';
-
 let socket = null;
 let currentTopic = null;
 let manuallyClosed = false;
@@ -286,11 +263,17 @@ function cleanupVoiceRecorder() {
   voiceChunks = [];
   isRecording = false;
 
-  if ($voiceBtn()) {
-    $voiceBtn().classList.remove('recording');
-    $voiceBtn().textContent = '🎙';
-    $voiceBtn().title = 'Record voice note';
-  }
+  setRecording(false);
+}
+
+function setRecording(recording) {
+  const label = recording ? 'Stop and send voice note' : 'Record voice note';
+  $voiceBtn().classList.toggle('recording', recording);
+  $voiceBtn().title = label;
+  $voiceBtn().setAttribute('aria-label', label);
+  $('composer-hint').textContent = recording
+    ? 'Recording. Press stop to send.'
+    : 'Voice notes can be up to 30 seconds.';
 }
 
 function resetUI() {
@@ -313,28 +296,20 @@ function resetUI() {
     socket = null;
   }
 
-  $subscribe().disabled = false;
-  $subscribe().textContent = 'Connect';
-  $topic().disabled = false;
-  $topic().value = '';
-  $msgInput().value = '';
-
   setInputEnabled(false);
+  $msgInput().value = '';
+  updateCharCount();
+  $output().replaceChildren();
 
-  if ($charCount()) $charCount().textContent = '0 / 500';
-  if ($endBtn()) $endBtn().style.display = 'none';
-  if ($curTopic()) $curTopic().textContent = '—';
-
-  if ($peerList()) {
-    $peerList().innerHTML = '<li class="empty">Connect to see active members</li>';
-  }
-
-  setStatus('idle', 'Idle — enter a topic to connect');
+  $('chat').hidden = true;
+  $('lobby').hidden = false;
+  $topic().focus();
 }
 
 function connectHub(topic) {
   manuallyClosed = false;
   currentTopic = topic;
+  const rejoining = disconnectedAt > 0;
 
   if (socket) {
     try {
@@ -342,9 +317,10 @@ function connectHub(topic) {
     } catch {}
   }
 
-  setStatus('connecting', 'Connecting to relay hub…');
+  setStatus(rejoining ? 'waiting' : 'connecting', rejoining ? 'Reconnecting…' : 'Connecting…');
 
-  socket = new WebSocket(RELAY_WS);
+  const ws = new WebSocket(RELAY_WS);
+  socket = ws;
 
   socket.addEventListener('open', () => {
     reconnectAttempt = 0;
@@ -365,27 +341,26 @@ function connectHub(topic) {
     try {
       msg = JSON.parse(event.data);
     } catch {
-      log('Bad message from relay', 'error');
+      console.error('[relay] unreadable message');
       return;
     }
 
     if (msg.type === 'joined') {
-      setStatus('connected', `Connected — ${msg.topic}`);
-      renderPeers(msg.memberCount ?? msg.peers ?? 1);
+      renderPeers(msg.memberCount);
+      setStatus('connected');
       setInputEnabled(true);
-      log(`Joined topic "${msg.topic}".`, 'success');
       return;
     }
 
     if (msg.type === 'peer-joined') {
-      renderPeers(msg.memberCount ?? msg.peers ?? 1);
-      log('A member joined the topic.', 'info');
+      renderPeers(msg.memberCount);
+      log('Someone joined');
       return;
     }
 
     if (msg.type === 'peer-left') {
-      renderPeers(msg.memberCount ?? msg.peers ?? 1);
-      log('A member left the topic.', 'info');
+      renderPeers(msg.memberCount);
+      log('Someone left');
       return;
     }
 
@@ -394,7 +369,7 @@ function connectHub(topic) {
       if (seenMessages.has(msg.messageId)) return;
 
       seenMessages.add(msg.messageId);
-      log(`Member: ${msg.text}`, 'received');
+      renderMessage(msg.text, false, msg.createdAt);
       return;
     }
 
@@ -403,16 +378,18 @@ function connectHub(topic) {
       if (seenMessages.has(msg.messageId)) return;
 
       seenMessages.add(msg.messageId);
-      renderVoiceNote(msg.audio, msg.mimeType, false, msg.durationMs);
+      renderVoiceNote(msg.audio, msg.mimeType, false, msg.createdAt);
       return;
     }
 
     if (msg.type === 'error') {
-      log(`Relay error: ${msg.message}`, 'error');
+      log(msg.message, 'error');
     }
   });
 
   socket.addEventListener('close', event => {
+    if (socket !== ws) return; // Replaced by a newer connection, or left.
+
     setInputEnabled(false);
 
     if (event.code === 4401) {
@@ -424,7 +401,7 @@ function connectHub(topic) {
 
     // The relay replays what was sent while we were away.
     disconnectedAt = disconnectedAt || Date.now();
-    setStatus('waiting', 'Relay disconnected — reconnecting…');
+    setStatus('waiting', 'Reconnecting…');
 
     const delay = Math.min(5000, 500 * 2 ** reconnectAttempt);
     reconnectAttempt += 1;
@@ -437,18 +414,19 @@ function connectHub(topic) {
   });
 
   socket.addEventListener('error', () => {
-    setStatus('error', 'Relay connection error');
+    if (socket !== ws) return;
+    setStatus('error', 'Connection problem');
   });
 }
 
 async function startVoiceRecording() {
   if (!currentTopic || !socket || socket.readyState !== WebSocket.OPEN) {
-    log('Relay is not connected yet.', 'warn');
+    log('Not connected yet. Try again in a moment.', 'warn');
     return;
   }
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-    log('Voice recording is not supported in this browser.', 'warn');
+    log('This browser can’t record voice notes.', 'warn');
     return;
   }
 
@@ -474,13 +452,13 @@ async function startVoiceRecording() {
 
       if (blob.size <= 0) {
         cleanupVoiceRecorder();
-        log('Voice note was empty.', 'warn');
+        log('Nothing was recorded. Try again.', 'warn');
         return;
       }
 
       if (blob.size > MAX_VOICE_BYTES) {
         cleanupVoiceRecorder();
-        log('Voice note is too large. Keep it shorter.', 'warn');
+        log('That voice note is too long to send. Record a shorter one.', 'warn');
         return;
       }
 
@@ -489,7 +467,7 @@ async function startVoiceRecording() {
         sendVoiceNote(base64, finalMimeType, durationMs);
       } catch (err) {
         console.error('[voice encode error]', err);
-        log('Could not prepare voice note.', 'error');
+        log('Could not send that voice note. Record it again.', 'error');
       } finally {
         cleanupVoiceRecorder();
       }
@@ -499,13 +477,7 @@ async function startVoiceRecording() {
     isRecording = true;
     voiceStartedAt = Date.now();
 
-    if ($voiceBtn()) {
-      $voiceBtn().classList.add('recording');
-      $voiceBtn().textContent = '⏹';
-      $voiceBtn().title = 'Stop recording';
-    }
-
-    log('Recording voice note…', 'info');
+    setRecording(true);
 
     voiceStopTimer = setTimeout(() => {
       stopVoiceRecording();
@@ -513,7 +485,7 @@ async function startVoiceRecording() {
   } catch (err) {
     console.error('[voice permission error]', err);
     cleanupVoiceRecorder();
-    log('Microphone permission denied or unavailable.', 'error');
+    log('Can’t use the microphone. Allow it in your browser’s site settings, then try again.', 'error');
   }
 }
 
@@ -524,7 +496,7 @@ function stopVoiceRecording() {
 
 function sendVoiceNote(base64, mimeType, durationMs) {
   if (!currentTopic || !socket || socket.readyState !== WebSocket.OPEN) {
-    log('Relay is not connected yet.', 'warn');
+    log('Not connected yet. Try again in a moment.', 'warn');
     return;
   }
 
@@ -542,38 +514,53 @@ function sendVoiceNote(base64, mimeType, durationMs) {
     }));
 
     seenMessages.add(messageId);
-    renderVoiceNote(base64, mimeType, true, durationMs);
+    renderVoiceNote(base64, mimeType, true);
     saveVoiceNote(currentTopic, base64, mimeType, durationMs);
   } catch (err) {
     console.error('[voice send error]', err);
-    log(`Voice send failed: ${err.message}`, 'error');
+    log('Voice note not sent. Try again.', 'error');
   }
 }
 
-$subscribe().addEventListener('click', async () => {
+$('topic-form').addEventListener('submit', async event => {
+  event.preventDefault();
   const topic = $topic().value.trim();
   if (!topic) return;
 
-  $subscribe().disabled = true;
-  $topic().disabled = true;
-  currentTopic = topic;
   seenMessages.clear();
+  $output().replaceChildren();
+  pinned = true;
+  currentTopic = topic;
+  setStatus('connecting', 'Connecting…');
+  $('current-topic').textContent = topic;
+  $('lobby').hidden = true;
+  $('chat').hidden = false;
 
-  if ($curTopic()) $curTopic().textContent = topic;
-  if ($endBtn()) $endBtn().style.display = 'inline-flex';
-
-  connectHub(topic);
   await loadHistory(topic);
+  if (currentTopic === topic) connectHub(topic); // Unless they left meanwhile.
 });
 
-if ($endBtn()) {
-  $endBtn().style.display = 'none';
+$('random-topic').addEventListener('click', () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  $topic().value = [...bytes].map(byte => (byte % 36).toString(36)).join('');
+  $topic().focus();
+});
 
-  $endBtn().addEventListener('click', () => {
-    log('Disconnected from topic.', 'info');
-    resetUI();
-  });
-}
+$('copy-topic').addEventListener('click', async event => {
+  const button = event.currentTarget;
+
+  try {
+    await navigator.clipboard.writeText(currentTopic);
+    button.textContent = 'Copied';
+  } catch {
+    button.textContent = 'Can’t copy';
+  }
+
+  setTimeout(() => { button.textContent = 'Copy name'; }, 1500);
+});
+
+$('end-button').addEventListener('click', resetUI);
+$('signout-button').addEventListener('click', signInAgain);
 
 async function sendMessage() {
   const topic = currentTopic;
@@ -582,7 +569,7 @@ async function sendMessage() {
   if (!topic || !message) return;
 
   if (!socket || socket.readyState !== WebSocket.OPEN) {
-    log('Relay is not connected yet.', 'warn');
+    log('Not connected yet. Try again in a moment.', 'warn');
     return;
   }
 
@@ -598,45 +585,32 @@ async function sendMessage() {
     }));
 
     seenMessages.add(messageId);
-    log(`You: ${message}`, 'sent');
+    renderMessage(message, true);
     saveMessage(topic, message);
 
     $msgInput().value = '';
 
-    if ($charCount()) $charCount().textContent = '0 / 500';
+    updateCharCount();
   } catch (err) {
     console.error('[send error]', err);
-    log(`Send failed: ${err.message}`, 'error');
+    log('Message not sent. Try again.', 'error');
   }
 }
 
-$sendBtn().addEventListener('click', sendMessage);
-
-if ($voiceBtn()) {
-  $voiceBtn().addEventListener('click', async () => {
-    if (isRecording) {
-      stopVoiceRecording();
-    } else {
-      await startVoiceRecording();
-    }
-  });
-}
-
-$msgInput().addEventListener('keydown', event => {
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault();
-    sendMessage();
-  }
+$('message-form').addEventListener('submit', event => {
+  event.preventDefault();
+  sendMessage();
 });
 
-$msgInput().addEventListener('input', () => {
-  if ($charCount()) {
-    $charCount().textContent = `${$msgInput().value.length} / 500`;
-  }
+$voiceBtn().addEventListener('click', () => {
+  if (isRecording) stopVoiceRecording();
+  else startVoiceRecording();
 });
+
+$msgInput().addEventListener('input', updateCharCount);
 
 window.addEventListener('beforeunload', () => {
   cleanupVoiceRecorder();
 });
 
-setStatus('idle', 'Idle — enter a topic to connect');
+$topic().focus();
