@@ -29,6 +29,10 @@ export function routers(app) {
         next();
     });
 
+    app.get("/health", (req, res) => res.json({ ok: true }));
+
+    // Built frontend (npm run build)
+    app.use(express.static(path.resolve("dist")));
     app.use(express.static(path.resolve("views")));
 
     app.use(express.json({
@@ -59,7 +63,7 @@ export function routers(app) {
     });
 
     app.get('/dashboard', requireAuth, (req, res) => {
-        res.sendFile(path.resolve("./p2p.html"));
+        res.sendFile(path.resolve("./dist/p2p.html"));
     });
 
     app.post('/messages', async (req, res) => {

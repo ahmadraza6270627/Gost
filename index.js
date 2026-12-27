@@ -1,5 +1,5 @@
 // WebSocket hub client.
-// Browsers connect only to Railway relay.
+// Browsers connect only to the relay.
 // No browser-to-browser libp2p dialing.
 // UI does not show peer/client IDs anywhere.
 // Supports text messages and short voice notes.
@@ -10,8 +10,11 @@ if (!sessionStorage.getItem('authToken')) {
   throw new Error('Unauthorized');
 }
 
-const RELAY_WS = import.meta.env.VITE_RELAY_WS_URL || 'ws://localhost:8080';
-const MESSAGES_API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+// In production the API and relay are served from the same origin as this page.
+// In dev the API goes through the Vite proxy and the relay runs on port 8080.
+const SAME_ORIGIN_WS = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+const RELAY_WS = import.meta.env.VITE_RELAY_WS_URL || (import.meta.env.DEV ? 'ws://localhost:8080' : SAME_ORIGIN_WS);
+const MESSAGES_API = import.meta.env.VITE_API_URL || '';
 
 console.log('[Gost config]', {
   RELAY_WS,

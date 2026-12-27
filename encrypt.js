@@ -2,7 +2,13 @@ import crypto from 'crypto'
 import 'dotenv/config'
 
 const ALGORITHM = 'aes-256-cbc'
-const KEY = Buffer.from(process.env.ENCRYPTION_KEY, 'utf8')
+if (!process.env.ENCRYPTION_KEY) throw new Error('ENCRYPTION_KEY is not set!')
+
+// AES-256 needs exactly 32 bytes. Use a 32-byte key as is, hash any other length.
+const RAW_KEY = Buffer.from(process.env.ENCRYPTION_KEY, 'utf8')
+const KEY = RAW_KEY.length === 32
+    ? RAW_KEY
+    : crypto.createHash('sha256').update(RAW_KEY).digest()
 const IV_LENGTH = 16
 
 export function encrypt(text) {

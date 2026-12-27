@@ -1,5 +1,6 @@
 import http from 'http'
 import { randomUUID } from 'crypto'
+import { pathToFileURL } from 'url'
 import { WebSocketServer, WebSocket } from 'ws'
 
 const RELAY_HOST = process.env.RELAY_HOST || '0.0.0.0'
@@ -189,81 +190,94 @@ function handleClientMessage(ws, raw) {
   sendJson(ws, { type: 'error', message: 'Unknown message type' })
 }
 
-const httpServer = http.createServer((req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+function createStandaloneServer() {
+  return http.createServer((req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
 
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204)
-    res.end()
-    return
-  }
-
-  const url = new URL(req.url, `http://localhost:${PORT}`)
-
-  if (req.method === 'GET' && url.pathname === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({
-      ok: true,
-      mode: 'websocket-hub',
-      rooms: rooms.size,
-      voiceNotes: true
-    }))
-    return
-  }
-
-  if (req.method === 'GET' && url.pathname === '/rooms') {
-    const data = [...rooms.entries()].map(([topic, clients]) => ({
-      topic,
-      count: clients.size
-    }))
-
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ rooms: data }))
-    return
-  }
-
-  res.writeHead(404)
-  res.end('not found')
-})
-
-const wss = new WebSocketServer({
-  server: httpServer,
-  maxPayload: 2 * 1024 * 1024,
-  verifyClient: ({ origin }, done) => {
-    if (isOriginAllowed(origin)) return done(true)
-    done(false, 403, 'Forbidden origin')
-  }
-})
-
-wss.on('connection', (ws, req) => {
-  ws.isAlive = true
-
-  ws.on('pong', () => {
-    ws.isAlive = true
-  })
-
-  ws.on('message', raw => handleClientMessage(ws, raw))
-  ws.on('close', () => leaveRoom(ws))
-  ws.on('error', () => leaveRoom(ws))
-
-  console.log(`[ws] connected from ${req.socket.remoteAddress}`)
-})
-
-setInterval(() => {
-  for (const ws of wss.clients) {
-    if (!ws.isAlive) {
-      leaveRoom(ws)
-      ws.terminate()
-      continue
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204)
+      res.end()
+      return
     }
 
-    ws.isAlive = false
-    ws.ping()
-  }
-}, 30_000)
+    const url = new URL(req.url, `http://localhost:${PORT}`)
 
-httpServer.listen(PORT, RELAY_HOST, () => {
-  console.log(`WebSocket hub relay listening on ${RELAY_HOST}:${PORT}`)
-})
+    if (req.method === 'GET' && url.pathname === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        ok: true,
+        mode: 'websocket-hub',
+        rooms: rooms.size,
+        voiceNotes: true
+      }))
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/rooms') {
+      const data = [...rooms.entries()].map(([topic, clients]) => ({
+        topic,
+        count: clients.size
+      }))
+
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ rooms: data }))
+      return
+    }
+
+    res.writeHead(404)
+    res.end('not found')
+  })
+}
+
+// Adds the chat relay to an existing HTTP server, so the API and relay can share one port.
+export function attachRelay(httpServer) {
+  const wss = new WebSocketServer({
+    server: httpServer,
+    maxPayload: 2 * 1024 * 1024,
+    verifyClient: ({ origin }, done) => {
+      if (isOriginAllowed(origin)) return done(true)
+      done(false, 403, 'Forbidden origin')
+    }
+  })
+
+  wss.on('connection', (ws, req) => {
+    ws.isAlive = true
+
+    ws.on('pong', () => {
+      ws.isAlive = true
+    })
+
+    ws.on('message', raw => handleClientMessage(ws, raw))
+    ws.on('close', () => leaveRoom(ws))
+    ws.on('error', () => leaveRoom(ws))
+
+    console.log(`[ws] connected from ${req.socket.remoteAddress}`)
+  })
+
+  setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.isAlive) {
+        leaveRoom(ws)
+        ws.terminate()
+        continue
+      }
+
+      ws.isAlive = false
+      ws.ping()
+    }
+  }, 30_000)
+
+  return wss
+}
+
+// Standalone mode: `npm run relay`
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const httpServer = createStandaloneServer()
+  attachRelay(httpServer)
+
+  httpServer.listen(PORT, RELAY_HOST, () => {
+    console.log(`WebSocket hub relay listening on ${RELAY_HOST}:${PORT}`)
+  })
+}
