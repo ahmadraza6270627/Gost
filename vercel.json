@@ -1,7 +1,7 @@
 {
   "framework": "vite",
   "installCommand": "npm ci",
-  "buildCommand": "npm run build",
+  "buildCommand": "VITE_API_URL= VITE_RELAY_WS_URL= npm run build",
   "outputDirectory": "dist",
   "functions": {
     "api/app.js": { "maxDuration": 300 }
