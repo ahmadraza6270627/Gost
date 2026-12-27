@@ -1,7 +1,9 @@
+import 'dotenv/config'
 import http from 'http'
 import { randomUUID } from 'crypto'
 import { pathToFileURL } from 'url'
 import { WebSocketServer, WebSocket } from 'ws'
+import { verifyToken } from './middleware/requireAuth.js'
 
 const RELAY_HOST = process.env.RELAY_HOST || '0.0.0.0'
 const PORT = Number(process.env.PORT || 8080)
@@ -117,6 +119,12 @@ function handleClientMessage(ws, raw) {
   }
 
   if (msg.type === 'join') {
+    if (!verifyToken(msg.token)) {
+      sendJson(ws, { type: 'error', message: 'Please sign in again' })
+      ws.close(4401, 'unauthorized')
+      return
+    }
+
     const topic = String(msg.topic || '').trim()
     const clientId = String(msg.clientId || '').trim()
 

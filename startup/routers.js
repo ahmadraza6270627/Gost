@@ -2,7 +2,7 @@ import { error } from '../middleware/error.js';
 import { user } from "../routers/user.js";
 import { auth } from "../routers/auth.js";
 import { homepage } from '../routers/home_page.js';
-import { requireAuth } from '../middleware/requireAuth.js';
+import { requireAuth, requireToken } from '../middleware/requireAuth.js';
 import { Message } from '../models/messaging.js';
 import express from "express";
 import path from "path";
@@ -12,6 +12,7 @@ import rateLimit from "express-rate-limit";
 export function routers(app) {
 
     if (!process.env.SESSION_SECRET) throw new Error('SESSION_SECRET is not set!');
+    if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not set!');
 
     const authLimiter = rateLimit({
         windowMs: 15 * 60 * 1000,
@@ -66,7 +67,7 @@ export function routers(app) {
         res.sendFile(path.resolve("./dist/p2p.html"));
     });
 
-    app.post('/messages', async (req, res) => {
+    app.post('/messages', requireToken, async (req, res) => {
         try {
             const {
                 topic,
@@ -119,7 +120,7 @@ export function routers(app) {
         }
     });
 
-    app.get('/messages/:topic', async (req, res) => {
+    app.get('/messages/:topic', requireToken, async (req, res) => {
         try {
             const messages = await Message
                 .find({ topic: req.params.topic })

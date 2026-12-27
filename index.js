@@ -21,6 +21,16 @@ console.log('[Gost config]', {
   MESSAGES_API
 });
 
+function authHeader() {
+  return { Authorization: `Bearer ${sessionStorage.getItem('authToken')}` };
+}
+
+// The sign-in token lasts one hour.
+function signInAgain() {
+  sessionStorage.clear();
+  window.location.href = '/index.html';
+}
+
 const MAX_VOICE_MS = 30_000;
 const MAX_VOICE_BYTES = 1_200_000;
 
@@ -154,7 +164,9 @@ function renderVoiceNote(base64, mimeType = 'audio/webm', isMe = false, duration
 
 async function loadHistory(topic) {
   try {
-    const res = await fetch(`${MESSAGES_API}/messages/${encodeURIComponent(topic)}`);
+    const res = await fetch(`${MESSAGES_API}/messages/${encodeURIComponent(topic)}`, {
+      headers: authHeader()
+    });
     if (!res.ok) return;
 
     const history = await res.json();
@@ -181,7 +193,8 @@ function saveMessage(topic, message) {
   fetch(`${MESSAGES_API}/messages`, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
+      ...authHeader()
     },
     body: JSON.stringify({
       topic,
@@ -196,7 +209,8 @@ function saveVoiceNote(topic, audio, mimeType, durationMs) {
   fetch(`${MESSAGES_API}/messages`, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
+      ...authHeader()
     },
     body: JSON.stringify({
       topic,
@@ -336,7 +350,8 @@ function connectHub(topic) {
     socket.send(JSON.stringify({
       type: 'join',
       topic,
-      clientId: myClientId
+      clientId: myClientId,
+      token: sessionStorage.getItem('authToken')
     }));
   });
 
@@ -393,8 +408,13 @@ function connectHub(topic) {
     }
   });
 
-  socket.addEventListener('close', () => {
+  socket.addEventListener('close', event => {
     setInputEnabled(false);
+
+    if (event.code === 4401) {
+      signInAgain();
+      return;
+    }
 
     if (manuallyClosed || !currentTopic) return;
 
