@@ -1,20 +1,24 @@
 import "express-async-errors"
 import winston from "winston"
 
-const logger = winston.createLogger({
-    transports: [
+const transports = [
         new winston.transports.Console({
             format: winston.format.combine(
                 winston.format.colorize(),
                 winston.format.simple()
             )
-        }),
-        new winston.transports.File({ 
+        })
+]
+
+// Vercel's disk is read-only, so log to a file only elsewhere.
+if (!process.env.VERCEL) {
+    transports.push(new winston.transports.File({
             filename: 'logs/error.log',
             level: 'error'
-        })
-    ]
-})
+    }))
+}
+
+const logger = winston.createLogger({ transports })
 
 process.on('uncaughtException', (ex) => {
     logger.error('Uncaught Exception: ' + ex.message, { meta: ex });

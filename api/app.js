@@ -1,5 +1,2 @@
-import app from "../app.js";
-
-export default function handler(req, res) {
-  return app(req, res);
-}
+// Vercel entry point: serves the API and the chat relay.
+export { default } from "../app.js";

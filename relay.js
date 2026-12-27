@@ -108,7 +108,7 @@ function joinRoom(ws, topic, clientId) {
   console.log(`[join] topic="${topic}" roomSize=${room.size}`)
 }
 
-function handleClientMessage(ws, raw) {
+function handleClientMessage(ws, raw, bus) {
   let msg
 
   try {
@@ -134,6 +134,12 @@ function handleClientMessage(ws, raw) {
     }
 
     joinRoom(ws, topic, clientId)
+
+    if (bus && msg.missedMs) {
+      bus.missed(topic, clientId, msg.missedMs).then(events => {
+        if (ws.topic === topic) events.forEach(event => sendJson(ws, event))
+      })
+    }
     return
   }
 
@@ -146,13 +152,16 @@ function handleClientMessage(ws, raw) {
     const text = String(msg.text || '').trim()
     if (!text) return
 
-    broadcast(ws.topic, {
+    const event = {
       type: 'message',
       topic: ws.topic,
       messageId: msg.messageId || randomUUID(),
       text,
       createdAt: Date.now()
-    }, ws)
+    }
+
+    broadcast(ws.topic, event, ws)
+    bus?.publish(ws.topic, ws.clientId, event)
 
     return
   }
@@ -177,7 +186,7 @@ function handleClientMessage(ws, raw) {
       return
     }
 
-    broadcast(ws.topic, {
+    const event = {
       type: 'voice',
       topic: ws.topic,
       messageId: msg.messageId || randomUUID(),
@@ -185,7 +194,10 @@ function handleClientMessage(ws, raw) {
       mimeType,
       durationMs,
       createdAt: Date.now()
-    }, ws)
+    }
+
+    broadcast(ws.topic, event, ws)
+    bus?.publish(ws.topic, ws.clientId, event)
 
     return
   }
@@ -240,7 +252,7 @@ function createStandaloneServer() {
 }
 
 // Adds the chat relay to an existing HTTP server, so the API and relay can share one port.
-export function attachRelay(httpServer) {
+export function attachRelay(httpServer, bus = null) {
   const wss = new WebSocketServer({
     server: httpServer,
     maxPayload: 2 * 1024 * 1024,
@@ -257,7 +269,7 @@ export function attachRelay(httpServer) {
       ws.isAlive = true
     })
 
-    ws.on('message', raw => handleClientMessage(ws, raw))
+    ws.on('message', raw => handleClientMessage(ws, raw, bus))
     ws.on('close', () => leaveRoom(ws))
     ws.on('error', () => leaveRoom(ws))
 
@@ -276,6 +288,8 @@ export function attachRelay(httpServer) {
       ws.ping()
     }
   }, 30_000)
+
+  bus?.start(() => [...rooms.keys()], broadcast)
 
   return wss
 }

@@ -12,7 +12,7 @@ if (!sessionStorage.getItem('authToken')) {
 
 // In production the API and relay are served from the same origin as this page.
 // In dev the API goes through the Vite proxy and the relay runs on port 8080.
-const SAME_ORIGIN_WS = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+const SAME_ORIGIN_WS = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 const RELAY_WS = import.meta.env.VITE_RELAY_WS_URL || (import.meta.env.DEV ? 'ws://localhost:8080' : SAME_ORIGIN_WS);
 const MESSAGES_API = import.meta.env.VITE_API_URL || '';
 
@@ -260,6 +260,7 @@ let currentTopic = null;
 let manuallyClosed = false;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
+let disconnectedAt = 0;
 
 let mediaRecorder = null;
 let voiceStream = null;
@@ -295,6 +296,7 @@ function cleanupVoiceRecorder() {
 function resetUI() {
   currentTopic = null;
   manuallyClosed = true;
+  disconnectedAt = 0;
   reconnectAttempt = 0;
 
   cleanupVoiceRecorder();
@@ -351,8 +353,10 @@ function connectHub(topic) {
       type: 'join',
       topic,
       clientId: myClientId,
-      token: sessionStorage.getItem('authToken')
+      token: sessionStorage.getItem('authToken'),
+      missedMs: disconnectedAt ? Date.now() - disconnectedAt : 0
     }));
+    disconnectedAt = 0;
   });
 
   socket.addEventListener('message', event => {
@@ -418,6 +422,8 @@ function connectHub(topic) {
 
     if (manuallyClosed || !currentTopic) return;
 
+    // The relay replays what was sent while we were away.
+    disconnectedAt = disconnectedAt || Date.now();
     setStatus('waiting', 'Relay disconnected — reconnecting…');
 
     const delay = Math.min(5000, 500 * 2 ** reconnectAttempt);

@@ -4,6 +4,7 @@ import express from 'express'
 import { db } from "./startup/db.js";
 import { _config } from "./startup/config.js";
 import { routers } from "./startup/routers.js";
+import { createRelayBus } from "./startup/relayBus.js";
 import { attachRelay } from "./relay.js";
 
 const app = express()
@@ -14,9 +15,13 @@ routers(app)
 db()
 _config()
 
-const port = process.env.PORT || 5000
 const server = http.createServer(app)
-attachRelay(server)
-server.listen(port, () => console.log(`listening on port ${port}...`))
+attachRelay(server, createRelayBus())
 
-export default app
+// Vercel runs the exported server itself (see api/app.js).
+if (!process.env.VERCEL) {
+  const port = process.env.PORT || 5000
+  server.listen(port, () => console.log(`listening on port ${port}...`))
+}
+
+export default server

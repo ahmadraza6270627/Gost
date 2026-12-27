@@ -1,8 +1,17 @@
 {
-  "cleanUrls": false,
-  "trailingSlash": false,
+  "framework": "vite",
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/app.js": { "maxDuration": 300 }
+  },
   "rewrites": [
-    { "source": "/p2p.html", "destination": "/p2p.html" },
-    { "source": "/index.html", "destination": "/index.html" }
+    { "source": "/ws", "destination": "/api/app" },
+    { "source": "/health", "destination": "/api/app" },
+    { "source": "/auth(.*)", "destination": "/api/app" },
+    { "source": "/user(.*)", "destination": "/api/app" },
+    { "source": "/messages(.*)", "destination": "/api/app" },
+    { "source": "/api/check-auth", "destination": "/api/app" }
   ]
 }
